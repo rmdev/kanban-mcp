@@ -3,7 +3,7 @@ import { getCard, moveCard } from "../operations/cards.js";
 import { createComment } from "../operations/comments.js";
 import { getLists } from "../operations/lists.js";
 import { getBoard } from "../operations/boards.js";
-import { getTask, updateTask } from "../operations/tasks.js";
+import { updateTask } from "../operations/tasks.js";
 
 /**
  * Zod schema for the workflow action parameters
@@ -68,9 +68,8 @@ export async function performWorkflowAction(params: WorkflowActionParams) {
         let boardId = providedBoardId;
 
         if (!boardId) {
-            // Try to get the boardId from the card response
-            // @ts-ignore - Some card responses include boardId
-            boardId = card.boardId;
+            // Planka v2 cards include the boardId directly on the response
+            boardId = (card as { boardId?: string | null }).boardId ?? undefined;
         }
 
         if (!boardId) {
@@ -104,20 +103,13 @@ export async function performWorkflowAction(params: WorkflowActionParams) {
             case "mark_completed":
                 // This action doesn't move the card, just completes tasks
                 if (taskIds && taskIds.length > 0) {
-                    // Mark all specified tasks as completed
+                    // Mark all specified tasks as completed.
+                    // Planka v2 PATCH /api/tasks/{id} accepts partial updates,
+                    // so we don't need to fetch the task first.
                     const taskUpdates = await Promise.all(
-                        taskIds.map(async (taskId) => {
-                            // First get the task to get its current properties
-                            const task = await getTask(taskId);
-
-                            // Then update it with the same properties plus isCompleted=true
-                            return updateTask(taskId, {
-                                name: task.name,
-                                position: task.position,
-                                // Use the API's method for marking as completed
-                                // The updateTask function will handle this correctly
-                            });
-                        }),
+                        taskIds.map((taskId) =>
+                            updateTask(taskId, { isCompleted: true })
+                        ),
                     );
 
                     // Add a comment if provided

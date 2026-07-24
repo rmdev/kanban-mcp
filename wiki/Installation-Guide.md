@@ -61,10 +61,12 @@ Fill out the form:
      ```
      node /absolute/path/to/kanban-mcp/dist/index.js
      ```
-   - Environment: Add the following environment variables:
-     - PLANKA_BASE_URL: http://localhost:3333
-     - PLANKA_AGENT_EMAIL: demo@demo.demo (or your agent email)
-     - PLANKA_AGENT_PASSWORD: demo (or your agent password)
+    - Environment: Add the following environment variables:
+      - PLANKA_BASE_URL: http://localhost:3333
+      - PLANKA_AGENT_EMAIL: demo@demo.demo (or your agent email)
+      - PLANKA_AGENT_PASSWORD: demo (or your agent password)
+    
+    > **Alternative auth:** you can skip email/password and authenticate with a Planka API key instead. Set `PLANKA_AGENT_API_KEY` to the key string and omit `PLANKA_AGENT_EMAIL` / `PLANKA_AGENT_PASSWORD`. The MCP sends it as the `X-Api-Key` header. To get a key, log in as the agent user (e.g. via the Planka web UI) and call `POST /api/users/{userId}/api-key` — the response's `included.apiKey` field is the key and is shown only once. If `PLANKA_AGENT_API_KEY` is set, it takes precedence over email/password.
 
 Alternatively, you can configure the MCP server for a specific project using `.cursor/mcp.json`:
 

@@ -1,191 +1,153 @@
 /**
- * @fileoverview List operations for the MCP Kanban server
+ * @fileoverview List operations for the MCP Kanban server (Planka v2)
  *
- * This module provides functions for interacting with lists in the Planka Kanban board,
- * including creating, retrieving, updating, and deleting lists.
+ * Planka v2 changes:
+ * - Lists have `type` (active|closed|archive|trash) and `color`
+ * - `getLists` is not a single endpoint; lists are obtained via `getBoard`
+ * - Update list can move list between boards
+ * - New endpoints: `/api/lists/{id}/clear`, `/api/lists/{id}/sort`, `/api/lists/{id}/move-cards`
  */
 
 import { z } from "zod";
 import { plankaRequest } from "../common/utils.js";
-import { PlankaListSchema } from "../common/types.js";
+import { PlankaListSchema, ListColorSchema } from "../common/types.js";
 
-// Schema definitions
-/**
- * Schema for creating a new list
- * @property {string} boardId - The ID of the board to create the list in
- * @property {string} name - The name of the list
- * @property {number} [position] - The position of the list in the board (default: 65535)
- */
 export const CreateListSchema = z.object({
-    boardId: z.string().describe("Board ID"),
-    name: z.string().describe("List name"),
-    position: z.number().optional().describe("List position (default: 65535)"),
+  boardId: z.string().describe("Board ID"),
+  type: z.enum(["active", "closed"]).default("active").describe(
+    "Type of list",
+  ),
+  position: z.number().describe("List position"),
+  name: z.string().describe("List name"),
 });
 
-/**
- * Schema for retrieving lists from a board
- * @property {string} boardId - The ID of the board to get lists from
- */
-export const GetListsSchema = z.object({
-    boardId: z.string().describe("Board ID"),
+export const GetListSchema = z.object({
+  id: z.string().describe("List ID"),
 });
 
-/**
- * Schema for updating a list
- * @property {string} id - The ID of the list to update
- * @property {string} [name] - The new name for the list
- * @property {number} [position] - The new position for the list
- */
 export const UpdateListSchema = z.object({
-    id: z.string().describe("List ID"),
-    name: z.string().optional().describe("List name"),
-    position: z.number().optional().describe("List position"),
+  id: z.string().describe("List ID"),
+  boardId: z.string().optional().describe("Board ID to move list to"),
+  type: z.enum(["active", "closed"]).optional().describe("New list type"),
+  position: z.number().optional().describe("New position"),
+  name: z.string().optional().describe("New list name"),
+  color: ListColorSchema.nullable().optional().describe("List color"),
 });
 
-/**
- * Schema for deleting a list
- * @property {string} id - The ID of the list to delete
- */
 export const DeleteListSchema = z.object({
-    id: z.string().describe("List ID"),
+  id: z.string().describe("List ID"),
 });
 
-// Type exports
-/**
- * Type definition for list creation options
- */
 export type CreateListOptions = z.infer<typeof CreateListSchema>;
-
-/**
- * Type definition for list update options
- */
 export type UpdateListOptions = z.infer<typeof UpdateListSchema>;
 
-// Response schemas
-const ListsResponseSchema = z.object({
-    items: z.array(PlankaListSchema),
-    included: z.record(z.any()).optional(),
-});
-
 const ListResponseSchema = z.object({
-    item: PlankaListSchema,
-    included: z.record(z.any()).optional(),
+  item: PlankaListSchema,
+  included: z.record(z.any()).optional(),
 });
 
-// Function implementations
-/**
- * Creates a new list in a board
- *
- * @param {CreateListOptions} options - Options for creating the list
- * @param {string} options.boardId - The ID of the board to create the list in
- * @param {string} options.name - The name of the list
- * @param {number} [options.position] - The position of the list in the board (default: 65535)
- * @returns {Promise<object>} The created list
- * @throws {Error} If the list creation fails
- */
+const ListsResponseSchema = z.object({
+  items: z.array(PlankaListSchema),
+  included: z.record(z.any()).optional(),
+});
+
 export async function createList(options: CreateListOptions) {
-    try {
-        const response = await plankaRequest(
-            `/api/boards/${options.boardId}/lists`,
-            {
-                method: "POST",
-                body: {
-                    name: options.name,
-                    position: options.position,
-                },
-            },
-        );
-        const parsedResponse = ListResponseSchema.parse(response);
-        return parsedResponse.item;
-    } catch (error) {
-        throw new Error(
-            `Failed to create list: ${
-                error instanceof Error ? error.message : String(error)
-            }`,
-        );
-    }
+  try {
+    const response = await plankaRequest(
+      `/api/boards/${options.boardId}/lists`,
+      {
+        method: "POST",
+        body: {
+          type: options.type,
+          position: options.position,
+          name: options.name,
+        },
+      },
+    );
+    const parsedResponse = ListResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to create list: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
-/**
- * Retrieves all lists for a specific board
- *
- * @param {string} boardId - The ID of the board to get lists from
- * @returns {Promise<Array<object>>} Array of lists in the board
- */
 export async function getLists(boardId: string) {
-    try {
-        // Get the board which includes lists in the response
-        const response = await plankaRequest(`/api/boards/${boardId}`);
-
-        // Check if the response has the expected structure
-        if (
-            response &&
-            typeof response === "object" &&
-            "included" in response &&
-            response.included &&
-            typeof response.included === "object" &&
-            "lists" in (response.included as Record<string, unknown>)
-        ) {
-            // Get the lists from the included property
-            const lists = (response.included as Record<string, unknown>).lists;
-            if (Array.isArray(lists)) {
-                return lists;
-            }
-        }
-
-        // If we can't find lists in the expected format, return an empty array
-        return [];
-    } catch (error) {
-        // If all else fails, return an empty array
-        return [];
-    }
+  try {
+    const response = await plankaRequest(`/api/boards/${boardId}`);
+    const data = response as { included?: { lists?: unknown[] } };
+    const lists = (data.included?.lists as z.infer<typeof PlankaListSchema>[]) ||
+      [];
+    const parsed = z.array(PlankaListSchema).parse(lists);
+    return parsed;
+  } catch (error) {
+    throw new Error(
+      `Failed to get lists: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
-/**
- * Retrieves a specific list by ID
- *
- * @param {string} id - The ID of the list to retrieve
- * @returns {Promise<object|null>} The requested list or null if not found
- */
 export async function getList(id: string) {
-    try {
-        const response = await plankaRequest(`/api/lists/${id}`);
-        const parsedResponse = ListResponseSchema.parse(response);
-        return parsedResponse.item;
-    } catch (error) {
-        console.error(`Error getting list with ID ${id}:`, error);
-        return null;
-    }
+  try {
+    const response = await plankaRequest(`/api/lists/${id}`);
+    const parsedResponse = ListResponseSchema.parse(response);
+    return {
+      ...parsedResponse.item,
+      included: parsedResponse.included || {},
+    };
+  } catch (error) {
+    throw new Error(
+      `Failed to get list: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
-/**
- * Updates a list's properties
- *
- * @param {string} id - The ID of the list to update
- * @param {Partial<Omit<CreateListOptions, "boardId">>} options - The properties to update
- * @returns {Promise<object>} The updated list
- */
 export async function updateList(
-    id: string,
-    options: Partial<Omit<CreateListOptions, "boardId">>,
+  id: string,
+  options: Partial<Omit<UpdateListOptions, "id">>,
 ) {
+  try {
+    const body: Record<string, unknown> = {};
+    if (options.boardId !== undefined) body.boardId = options.boardId;
+    if (options.type !== undefined) body.type = options.type;
+    if (options.position !== undefined) body.position = options.position;
+    if (options.name !== undefined) body.name = options.name;
+    if (options.color !== undefined) body.color = options.color;
+
     const response = await plankaRequest(`/api/lists/${id}`, {
-        method: "PATCH",
-        body: options,
+      method: "PATCH",
+      body,
     });
     const parsedResponse = ListResponseSchema.parse(response);
     return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to update list: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
-/**
- * Deletes a list by ID
- *
- * @param {string} id - The ID of the list to delete
- * @returns {Promise<{success: boolean}>} Success indicator
- */
 export async function deleteList(id: string) {
-    await plankaRequest(`/api/lists/${id}`, {
-        method: "DELETE",
+  try {
+    const response = await plankaRequest(`/api/lists/${id}`, {
+      method: "DELETE",
     });
-    return { success: true };
+    const parsedResponse = ListResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to delete list: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }

@@ -8,10 +8,12 @@ import * as boardMemberships from "./operations/boardMemberships.js";
 import * as boards from "./operations/boards.js";
 import * as cards from "./operations/cards.js";
 import * as comments from "./operations/comments.js";
+import * as customFields from "./operations/customFields.js";
 import * as labels from "./operations/labels.js";
 import * as lists from "./operations/lists.js";
 import * as projects from "./operations/projects.js";
 import * as tasks from "./operations/tasks.js";
+import { LabelColorSchema } from "./common/types.js";
 
 // Import custom tools
 import {
@@ -58,11 +60,6 @@ server.tool(
     name: z.string().optional().describe("The name of the board"),
     position: z.number().optional().describe("The position of the board"),
     type: z.string().optional().describe("The type of the board"),
-    page: z
-      .number()
-      .optional()
-      .describe("The page number for pagination (1-indexed)"),
-    perPage: z.number().optional().describe("The number of items per page"),
     boardId: z
       .string()
       .optional()
@@ -83,11 +80,7 @@ server.tool(
 
     switch (args.action) {
       case "get_projects":
-        if (!args.page || !args.perPage)
-          throw new Error(
-            "page and perPage are required for get_projects action"
-          );
-        result = await projects.getProjects(args.page, args.perPage);
+        result = await projects.getProjects();
         break;
 
       case "get_project":
@@ -98,7 +91,7 @@ server.tool(
       case "get_boards":
         if (!args.projectId)
           throw new Error("projectId is required for get_boards action");
-        result = await boards.getBoards(args.projectId);
+        result = await projects.getBoards(args.projectId);
         break;
 
       case "create_board":
@@ -192,6 +185,7 @@ server.tool(
           boardId: args.boardId,
           name: args.name,
           position: args.position,
+          type: (args as { type?: "active" | "closed" }).type || "active",
         });
         break;
 
@@ -297,8 +291,9 @@ server.tool(
         result = await cards.createCard({
           listId: args.listId,
           name: args.name,
+          type: (args as { type?: "project" | "story" }).type || "project",
           description: args.description || "",
-          position: args.position || 0,
+          position: args.position,
         });
         break;
 
@@ -333,8 +328,7 @@ server.tool(
           args.id,
           args.listId,
           args.position,
-          args.boardId,
-          args.projectId
+          args.boardId
         );
         break;
 
@@ -445,36 +439,7 @@ server.tool(
       .optional()
       .describe("The ID of the label (for card operations)"),
     name: z.string().optional().describe("The name of the label"),
-    color: z
-      .enum([
-        "berry-red",
-        "pumpkin-orange",
-        "lagoon-blue",
-        "pink-tulip",
-        "light-mud",
-        "orange-peel",
-        "bright-moss",
-        "antique-blue",
-        "dark-granite",
-        "lagune-blue",
-        "sunny-grass",
-        "morning-sky",
-        "light-orange",
-        "midnight-blue",
-        "tank-green",
-        "gun-metal",
-        "wet-moss",
-        "red-burgundy",
-        "light-concrete",
-        "apricot-red",
-        "desert-sand",
-        "navy-blue",
-        "egg-yellow",
-        "coral-green",
-        "light-cocoa",
-      ])
-      .optional()
-      .describe("The color of the label"),
+    color: LabelColorSchema.optional().describe("The color of the label"),
     position: z.number().optional().describe("The position of the label"),
   },
   async (args) => {
@@ -571,6 +536,10 @@ server.tool(
       .describe("The action to perform"),
     id: z.string().optional().describe("The ID of the task"),
     cardId: z.string().optional().describe("The ID of the card"),
+    taskListId: z
+      .string()
+      .optional()
+      .describe("The ID of the task list (v2 required for create)"),
     name: z.string().optional().describe("The name of the task"),
     isCompleted: z
       .boolean()
@@ -580,13 +549,11 @@ server.tool(
     tasks: z
       .array(
         z.object({
-          cardId: z.string().describe("The ID of the card for this task"),
           name: z.string().describe("The name of this task"),
-          position: z.number().optional().describe("The position of this task"),
         })
       )
       .optional()
-      .describe("Array of tasks to create in batch"),
+      .describe("Array of task names to create in batch within the taskListId"),
   },
   async (args) => {
     let result;
@@ -599,19 +566,26 @@ server.tool(
         break;
 
       case "create":
-        if (!args.cardId || !args.name)
-          throw new Error("cardId and name are required for create action");
+        if (!args.taskListId || !args.name)
+          throw new Error(
+            "taskListId and name are required for create action"
+          );
         result = await tasks.createTask({
-          cardId: args.cardId,
+          taskListId: args.taskListId,
           name: args.name,
           position: args.position,
         });
         break;
 
       case "batch_create":
-        if (!args.tasks || args.tasks.length === 0)
-          throw new Error("tasks array is required for batch_create action");
-        result = await tasks.batchCreateTasks({ tasks: args.tasks });
+        if (!args.taskListId || !args.tasks || args.tasks.length === 0)
+          throw new Error(
+            "taskListId and tasks array are required for batch_create action"
+          );
+        result = await tasks.batchCreateTasks({
+          taskListId: args.taskListId,
+          tasks: args.tasks,
+        });
         break;
 
       case "get_one":
@@ -621,7 +595,7 @@ server.tool(
 
       case "update":
         if (!args.id) throw new Error("id is required for update action");
-        const taskUpdateOptions = {} as any;
+        const taskUpdateOptions: Record<string, unknown> = {};
 
         if (args.name !== undefined) taskUpdateOptions.name = args.name;
         if (args.position !== undefined)
@@ -635,7 +609,7 @@ server.tool(
       case "complete_task":
         if (!args.id)
           throw new Error("id is required for complete_task action");
-        result = await tasks.updateTask(args.id, { isCompleted: true } as any);
+        result = await tasks.updateTask(args.id, { isCompleted: true });
         break;
 
       case "delete":
@@ -712,7 +686,122 @@ server.tool(
   }
 );
 
-// 8. Membership Manager
+// 8. Custom Field Manager
+server.tool(
+  "mcp_kanban_custom_field_manager",
+  "Manage custom fields and custom field values for cards and boards (Planka v2)",
+  {
+    action: z
+      .enum([
+        "get_card_fields",
+        "get_board_fields",
+        "get_group",
+        "set_value",
+        "delete_value",
+      ])
+      .describe("The action to perform"),
+    cardId: z
+      .string()
+      .optional()
+      .describe("Card ID (required for get_card_fields, set_value, delete_value)"),
+    boardId: z
+      .string()
+      .optional()
+      .describe("Board ID (required for get_board_fields)"),
+    id: z
+      .string()
+      .optional()
+      .describe("Custom field group ID (required for get_group)"),
+    customFieldGroupId: z
+      .string()
+      .optional()
+      .describe(
+        "Custom field group ID (required for set_value and delete_value)"
+      ),
+    customFieldId: z
+      .string()
+      .optional()
+      .describe(
+        "Custom field ID (required for set_value and delete_value)"
+      ),
+    content: z
+      .string()
+      .max(512)
+      .optional()
+      .describe("Value to set (required for set_value)"),
+  },
+  async (args) => {
+    let result;
+
+    switch (args.action) {
+      case "get_card_fields":
+        if (!args.cardId) {
+          throw new Error("cardId is required for get_card_fields action");
+        }
+        result = await customFields.getCardCustomFields(args.cardId);
+        break;
+
+      case "get_board_fields":
+        if (!args.boardId) {
+          throw new Error("boardId is required for get_board_fields action");
+        }
+        result = await customFields.getBoardCustomFields(args.boardId);
+        break;
+
+      case "get_group":
+        if (!args.id) {
+          throw new Error("id is required for get_group action");
+        }
+        result = await customFields.getCustomFieldGroup(args.id);
+        break;
+
+      case "set_value":
+        if (
+          !args.cardId ||
+          !args.customFieldGroupId ||
+          !args.customFieldId ||
+          args.content === undefined
+        ) {
+          throw new Error(
+            "cardId, customFieldGroupId, customFieldId, and content are required for set_value action"
+          );
+        }
+        result = await customFields.setCustomFieldValue({
+          cardId: args.cardId,
+          customFieldGroupId: args.customFieldGroupId,
+          customFieldId: args.customFieldId,
+          content: args.content,
+        });
+        break;
+
+      case "delete_value":
+        if (
+          !args.cardId ||
+          !args.customFieldGroupId ||
+          !args.customFieldId
+        ) {
+          throw new Error(
+            "cardId, customFieldGroupId, and customFieldId are required for delete_value action"
+          );
+        }
+        result = await customFields.deleteCustomFieldValue({
+          cardId: args.cardId,
+          customFieldGroupId: args.customFieldGroupId,
+          customFieldId: args.customFieldId,
+        });
+        break;
+
+      default:
+        throw new Error(`Unknown action: ${args.action}`);
+    }
+
+    return {
+      content: [{ type: "text", text: JSON.stringify(result) }],
+    };
+  }
+);
+
+// 9. Membership Manager
 server.tool(
   "mcp_kanban_membership_manager",
   "Manage board memberships with various operations",

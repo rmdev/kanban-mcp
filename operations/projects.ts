@@ -1,142 +1,174 @@
 /**
- * @fileoverview Project operations for the MCP Kanban server
+ * @fileoverview Project operations for the MCP Kanban server (Planka v2)
  *
- * This module provides functions for interacting with projects in the Planka Kanban system,
+ * This module provides functions for interacting with projects in the Planka Kanban board,
  * including creating, retrieving, updating, and deleting projects.
+ *
+ * Planka v2 changes:
+ * - Create project now requires `type: "private" | "shared"`
+ * - Projects have `description`, `backgroundType`, `backgroundGradient`, `backgroundImageId`, `isHidden`
+ * - Projects are fetched via single endpoint (no more pagination - `getProjects(page, perPage)` is replaced)
+ * - Delete project requires no boards
  */
 
 import { z } from "zod";
 import { plankaRequest } from "../common/utils.js";
-import { PlankaProjectSchema } from "../common/types.js";
+import { PlankaProjectSchema, PlankaBoardSchema } from "../common/types.js";
 
 // Schema definitions
-/**
- * Schema for creating a new project
- * @property {string} name - The name of the project
- */
 export const CreateProjectSchema = z.object({
-    name: z.string().describe("Project name"),
+  type: z.enum(["private", "shared"]).default("private").describe(
+    "Type of project",
+  ),
+  name: z.string().describe("Project name"),
+  description: z.string().optional().describe("Project description"),
 });
 
-/**
- * Schema for retrieving projects with pagination
- * @property {number} [page] - Page number for pagination (default: 1)
- * @property {number} [perPage] - Number of results per page (default: 30, max: 100)
- */
-export const GetProjectsSchema = z.object({
-    page: z.number().optional().describe(
-        "Page number for pagination (default: 1)",
-    ),
-    perPage: z.number().optional().describe(
-        "Number of results per page (default: 30, max: 100)",
-    ),
-});
-
-/**
- * Schema for retrieving a specific project
- * @property {string} id - The ID of the project to retrieve
- */
 export const GetProjectSchema = z.object({
-    id: z.string().describe("Project ID"),
+  id: z.string().describe("Project ID"),
 });
 
-/**
- * Schema for updating a project
- * @property {string} id - The ID of the project to update
- * @property {string} [name] - The new name for the project
- */
 export const UpdateProjectSchema = z.object({
-    id: z.string().describe("Project ID"),
-    name: z.string().optional().describe("Project name"),
-});
-
-/**
- * Schema for deleting a project
- * @property {string} id - The ID of the project to delete
- */
-export const DeleteProjectSchema = z.object({
-    id: z.string().describe("Project ID"),
+  id: z.string().describe("Project ID"),
+  name: z.string().optional().describe("New project name"),
+  description: z.string().nullable().optional().describe(
+    "New project description",
+  ),
 });
 
 // Type exports
-/**
- * Type definition for project creation options
- */
 export type CreateProjectOptions = z.infer<typeof CreateProjectSchema>;
-
-/**
- * Type definition for project update options
- */
 export type UpdateProjectOptions = z.infer<typeof UpdateProjectSchema>;
 
 // Response schemas
-const ProjectsResponseSchema = z.object({
-    items: z.array(PlankaProjectSchema),
-    included: z.record(z.any()).optional(),
-});
-
 const ProjectResponseSchema = z.object({
-    item: PlankaProjectSchema,
-    included: z.record(z.any()).optional(),
+  item: PlankaProjectSchema,
+  included: z.record(z.any()).optional(),
 });
 
-/**
- * Retrieves projects with pagination support
- *
- * @param {number} [page=1] - The page number to retrieve (1-indexed)
- * @param {number} [perPage=30] - The number of projects per page (max: 100)
- * @returns {Promise<{items: Array<object>, included?: object}>} Paginated projects
- * @throws {Error} If retrieving projects fails
- */
-export async function getProjects(
-    page: number = 1,
-    perPage: number = 30,
-) {
-    try {
-        // Ensure perPage is within limits
-        if (perPage > 100) {
-            perPage = 100;
-        }
+const ProjectsResponseSchema = z.object({
+  items: z.array(PlankaProjectSchema),
+  included: z.record(z.any()).optional(),
+});
 
-        const queryParams = new URLSearchParams();
-        queryParams.append("page", page.toString());
-        queryParams.append("per_page", perPage.toString());
+const BoardsResponseSchema = z.object({
+  items: z.array(PlankaBoardSchema),
+  included: z.record(z.any()).optional(),
+});
 
-        const response = await plankaRequest(
-            `/api/projects?${queryParams.toString()}`,
-            {
-                method: "GET",
-            },
-        );
-
-        const parsedResponse = ProjectsResponseSchema.parse(response);
-        return parsedResponse;
-    } catch (error) {
-        throw new Error(
-            `Failed to get projects: ${
-                error instanceof Error ? error.message : String(error)
-            }`,
-        );
-    }
+// Function implementations
+export async function createProject(options: CreateProjectOptions) {
+  try {
+    const response = await plankaRequest("/api/projects", {
+      method: "POST",
+      body: {
+        type: options.type,
+        name: options.name,
+        description: options.description,
+      },
+    });
+    const parsedResponse = ProjectResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to create project: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
 /**
- * Retrieves a specific project by ID
- *
- * @param {string} id - The ID of the project to retrieve
- * @returns {Promise<object>} The requested project
- * @throws {Error} If retrieving the project fails
+ * Retrieves all projects accessible by the current user.
+ * Note: In Planka v2, there is no pagination - all projects are returned.
  */
+export async function getProjects() {
+  try {
+    const response = await plankaRequest(`/api/projects`);
+    const parsedResponse = ProjectsResponseSchema.parse(response);
+    return {
+      items: parsedResponse.items,
+      included: parsedResponse.included || {},
+    };
+  } catch (error) {
+    throw new Error(
+      `Failed to get projects: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 export async function getProject(id: string) {
-    try {
-        const response = await plankaRequest(`/api/projects/${id}`);
-        const parsedResponse = ProjectResponseSchema.parse(response);
-        return parsedResponse.item;
-    } catch (error) {
-        throw new Error(
-            `Failed to get project: ${
-                error instanceof Error ? error.message : String(error)
-            }`,
-        );
-    }
+  try {
+    const response = await plankaRequest(`/api/projects/${id}`);
+    const parsedResponse = ProjectResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to get project: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+export async function updateProject(
+  id: string,
+  options: Partial<Omit<CreateProjectOptions, "type">>,
+) {
+  try {
+    const response = await plankaRequest(`/api/projects/${id}`, {
+      method: "PATCH",
+      body: {
+        name: options.name,
+        description: options.description,
+      },
+    });
+    const parsedResponse = ProjectResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to update project: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+export async function deleteProject(id: string) {
+  try {
+    const response = await plankaRequest(`/api/projects/${id}`, {
+      method: "DELETE",
+    });
+    const parsedResponse = ProjectResponseSchema.parse(response);
+    return parsedResponse.item;
+  } catch (error) {
+    throw new Error(
+      `Failed to delete project: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+/**
+ * Retrieves all boards in a project.
+ * In Planka v2, there is no `GET /api/projects/{id}/boards` endpoint.
+ * Boards are returned as `included.boards` in the project response.
+ */
+export async function getBoards(projectId: string) {
+  try {
+    const response = await plankaRequest(`/api/projects/${projectId}`);
+    const data = response as { included?: { boards?: unknown[] } };
+    const boards = (data.included?.boards as z.infer<typeof PlankaBoardSchema>[]) ||
+      [];
+    return z.array(PlankaBoardSchema).parse(boards);
+  } catch (error) {
+    throw new Error(
+      `Failed to get boards: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }

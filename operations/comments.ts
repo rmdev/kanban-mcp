@@ -64,27 +64,22 @@ export type CreateCommentOptions = z.infer<typeof CreateCommentSchema>;
  */
 export type UpdateCommentOptions = z.infer<typeof UpdateCommentSchema>;
 
-// Comment action schema
-const CommentActionSchema = z.object({
+const CommentSchema = z.object({
     id: z.string(),
-    type: z.literal("commentCard"),
-    data: z.object({
-        text: z.string(),
-    }),
     cardId: z.string(),
     userId: z.string(),
+    text: z.string(),
     createdAt: z.string(),
     updatedAt: z.string().nullable(),
 });
 
-// Response schemas
-const CommentActionsResponseSchema = z.object({
-    items: z.array(CommentActionSchema),
+const CommentsResponseSchema = z.object({
+    items: z.array(CommentSchema),
     included: z.record(z.any()).optional(),
 });
 
-const CommentActionResponseSchema = z.object({
-    item: CommentActionSchema,
+const CommentResponseSchema = z.object({
+    item: CommentSchema,
     included: z.record(z.any()).optional(),
 });
 
@@ -101,7 +96,7 @@ const CommentActionResponseSchema = z.object({
 export async function createComment(options: CreateCommentOptions) {
     try {
         const response = await plankaRequest(
-            `/api/cards/${options.cardId}/comment-actions`,
+            `/api/cards/${options.cardId}/comments`,
             {
                 method: "POST",
                 body: {
@@ -109,7 +104,7 @@ export async function createComment(options: CreateCommentOptions) {
                 },
             },
         );
-        const parsedResponse = CommentActionResponseSchema.parse(response);
+        const parsedResponse = CommentResponseSchema.parse(response);
         return parsedResponse.item;
     } catch (error) {
         throw new Error(
@@ -129,35 +124,11 @@ export async function createComment(options: CreateCommentOptions) {
  */
 export async function getComments(cardId: string) {
     try {
-        const response = await plankaRequest(`/api/cards/${cardId}/actions`);
+        const response = await plankaRequest(`/api/cards/${cardId}/comments`);
 
-        try {
-            // Try to parse as a CommentsResponseSchema first
-            const parsedResponse = CommentActionsResponseSchema.parse(response);
-            // Filter only comment actions
-            if (parsedResponse.items && Array.isArray(parsedResponse.items)) {
-                return parsedResponse.items.filter((item) =>
-                    item.type === "commentCard"
-                );
-            }
-            return parsedResponse.items;
-        } catch (parseError) {
-            // If that fails, try to parse as an array directly
-            if (Array.isArray(response)) {
-                const items = z.array(CommentActionSchema).parse(response);
-                // Filter only comment actions
-                return items.filter((item) => item.type === "commentCard");
-            }
-
-            // If we get here, we couldn't parse the response in any expected format
-            throw new Error(
-                `Could not parse comments response: ${
-                    JSON.stringify(response)
-                }`,
-            );
-        }
+        const parsedResponse = CommentsResponseSchema.parse(response);
+        return parsedResponse.items;
     } catch (error) {
-        // If all else fails, return an empty array
         return [];
     }
 }
@@ -171,7 +142,6 @@ export async function getComments(cardId: string) {
  */
 export async function getComment(id: string) {
     try {
-        // Get all projects which includes boards
         const projectsResponse = await plankaRequest(`/api/projects`);
 
         if (
@@ -186,14 +156,12 @@ export async function getComment(id: string) {
 
         const included = projectsResponse.included as Record<string, unknown>;
 
-        // Get all boards
         if (!("boards" in included) || !Array.isArray(included.boards)) {
             throw new Error("No boards found");
         }
 
         const boards = included.boards;
 
-        // Check each board for cards
         for (const board of boards) {
             if (
                 typeof board !== "object" || board === null || !("id" in board)
@@ -203,7 +171,6 @@ export async function getComment(id: string) {
 
             const boardId = board.id as string;
 
-            // Get the board details which includes cards
             const boardResponse = await plankaRequest(`/api/boards/${boardId}`);
 
             if (
@@ -230,7 +197,6 @@ export async function getComment(id: string) {
 
             const cards = boardIncluded.cards;
 
-            // Check each card for the comment
             for (const card of cards) {
                 if (
                     typeof card !== "object" || card === null || !("id" in card)
@@ -240,30 +206,24 @@ export async function getComment(id: string) {
 
                 const cardId = card.id as string;
 
-                // Get the card actions
-                const actionsResponse = await plankaRequest(
-                    `/api/cards/${cardId}/actions`,
+                const commentsResponse = await plankaRequest(
+                    `/api/cards/${cardId}/comments`,
                 );
 
                 if (
-                    !actionsResponse ||
-                    typeof actionsResponse !== "object" ||
-                    !("items" in actionsResponse) ||
-                    !Array.isArray(actionsResponse.items)
+                    !commentsResponse ||
+                    typeof commentsResponse !== "object" ||
+                    !("items" in commentsResponse) ||
+                    !Array.isArray(commentsResponse.items)
                 ) {
                     continue;
                 }
 
-                const actions = actionsResponse.items;
-
-                // Find the comment with the matching ID
-                const comment = actions.find((action) =>
-                    typeof action === "object" &&
-                    action !== null &&
-                    "id" in action &&
-                    action.id === id &&
-                    "type" in action &&
-                    action.type === "commentCard"
+                const comment = commentsResponse.items.find((c) =>
+                    typeof c === "object" &&
+                    c !== null &&
+                    "id" in c &&
+                    c.id === id
                 );
 
                 if (comment) {
@@ -296,13 +256,13 @@ export async function updateComment(
     options: Partial<Omit<CreateCommentOptions, "cardId">>,
 ) {
     try {
-        const response = await plankaRequest(`/api/comment-actions/${id}`, {
+        const response = await plankaRequest(`/api/comments/${id}`, {
             method: "PATCH",
             body: {
                 text: options.text,
             },
         });
-        const parsedResponse = CommentActionResponseSchema.parse(response);
+        const parsedResponse = CommentResponseSchema.parse(response);
         return parsedResponse.item;
     } catch (error) {
         throw new Error(
@@ -322,7 +282,7 @@ export async function updateComment(
  */
 export async function deleteComment(id: string) {
     try {
-        await plankaRequest(`/api/comment-actions/${id}`, {
+        await plankaRequest(`/api/comments/${id}`, {
             method: "DELETE",
         });
         return { success: true };

@@ -51,22 +51,24 @@ npm run up
 5. Configure Cursor to use the MCP server:
    - In Cursor, go to Settings > Features > MCP
    - Add a new MCP server with the following configuration:
-   ```json
-   {
-     "mcpServers": {
-       "kanban": {
-         "command": "node",
-         "args": ["/path/to/kanban-mcp/dist/index.js"],
-         "env": {
-           "PLANKA_BASE_URL": "http://localhost:3333",
-           "PLANKA_AGENT_EMAIL": "demo@demo.demo",
-           "PLANKA_AGENT_PASSWORD": "demo"
-         }
-       }
-     }
-   }
-   ```
-   - Replace `/path/to/kanban-mcp` with the actual absolute path to your kanban-mcp directory
+    ```json
+    {
+      "mcpServers": {
+        "kanban": {
+          "command": "node",
+          "args": ["/path/to/kanban-mcp/dist/index.js"],
+          "env": {
+            "PLANKA_BASE_URL": "http://localhost:3333",
+            "PLANKA_AGENT_EMAIL": "demo@demo.demo",
+            "PLANKA_AGENT_PASSWORD": "demo"
+          }
+        }
+      }
+    }
+    ```
+    - Replace `/path/to/kanban-mcp` with the actual absolute path to your kanban-mcp directory
+
+    > **Alternative:** instead of `PLANKA_AGENT_EMAIL` + `PLANKA_AGENT_PASSWORD`, you can authenticate with a Planka API key by setting `PLANKA_AGENT_API_KEY` (and omitting email/password). Generate a key via `POST /api/users/{id}/api-key` using a logged-in session and copy the `included.apiKey` value (it's shown only once). The MCP sends it as the `X-Api-Key` header. If set, the API key takes precedence.
 
 Alternatively, you can use a project-specific configuration by creating a `.cursor/mcp.json` file in your project root with the same configuration.
 

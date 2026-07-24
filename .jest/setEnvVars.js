@@ -1,9 +1,19 @@
-// Set environment variables for testing
-process.env.PLANKA_BASE_URL = 'http://localhost:3333';
-process.env.PLANKA_AGENT_EMAIL = 'demo@demo.demo';
-process.env.PLANKA_AGENT_PASSWORD = 'demo';
-process.env.PLANKA_ADMIN_EMAIL = 'demo@demo.demo';
-process.env.PLANKA_ADMIN_USERNAME = 'demo';
+// Set environment variables for testing (only if not already set)
+if (!process.env.PLANKA_BASE_URL) {
+  process.env.PLANKA_BASE_URL = 'http://localhost:3333';
+}
+if (!process.env.PLANKA_AGENT_EMAIL) {
+  process.env.PLANKA_AGENT_EMAIL = 'demo@demo.demo';
+}
+if (!process.env.PLANKA_AGENT_PASSWORD) {
+  process.env.PLANKA_AGENT_PASSWORD = 'demo';
+}
+if (!process.env.PLANKA_ADMIN_EMAIL) {
+  process.env.PLANKA_ADMIN_EMAIL = 'demo@demo.demo';
+}
+if (!process.env.PLANKA_ADMIN_USERNAME) {
+  process.env.PLANKA_ADMIN_USERNAME = 'demo';
+}
 
 // Check if the server is running before tests start
 const fetch = await import('node-fetch');

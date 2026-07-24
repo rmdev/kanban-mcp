@@ -65,6 +65,23 @@ This page provides solutions to common issues you might encounter when setting u
    - If your password contains special characters, ensure they are properly escaped in your configuration
    - Consider using a simpler password for testing purposes
 
+4. **🗝️ Using `PLANKA_AGENT_API_KEY` instead of email/password:**
+   - If you set `PLANKA_AGENT_API_KEY`, the server uses it directly via the `X-Api-Key` header and skips the `/api/access-tokens` login call
+   - Get a key as the agent user (needs to be logged in first to obtain a bearer token):
+     ```bash
+     # 1) Login to get a session token
+     TOKEN=$(curl -s -X POST $PLANKA_BASE_URL/api/access-tokens \
+       -H 'Content-Type: application/json' \
+       -d '{"emailOrUsername":"<email>","password":"<password>"}' | jq -r .item)
+     # 2) Look up the user ID (or use your own)
+     USER_ID=$(curl -s $PLANKA_BASE_URL/api/users -H "Authorization: Bearer $TOKEN" | jq -r '.items[] | select(.email=="<email>") | .id')
+     # 3) Create the API key (returned only once!)
+     curl -s -X POST $PLANKA_BASE_URL/api/users/$USER_ID/api-key \
+       -H "Authorization: Bearer $TOKEN" | jq -r .included.apiKey
+     ```
+   - Revoke a key with `PATCH /api/users/{userId}` body `{"apiKey": null}` (admin or the user themselves)
+   - The API key takes precedence — if it's wrong/revoked you'll get 401, so re-issue and update the env var
+
 ## 🐳 Docker Issues
 
 ### 🏗️ Docker Image Build Failures

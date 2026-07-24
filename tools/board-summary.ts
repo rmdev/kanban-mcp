@@ -118,17 +118,22 @@ export async function getBoardSummary(params: GetBoardSummaryParams) {
             0,
         );
 
-        // Find specific lists by name
-        const backlogList = listsWithCards.find((list: any) =>
+        // Find specific lists by name. v2 archive/trash lists have name=null
+        // so we filter to active lists only.
+        const activeLists = listsWithCards.filter((l: any) =>
+            typeof l.name === "string" && l.type === "active"
+        );
+        const backlogList = activeLists.find((list: any) =>
             list.name.toLowerCase() === "backlog"
         );
-        const inProgressList = listsWithCards.find((list: any) =>
+        const inProgressList = activeLists.find((list: any) =>
             list.name.toLowerCase() === "in progress"
         );
-        const testingList = listsWithCards.find((list: any) =>
-            list.name.toLowerCase() === "testing"
+        const testingList = activeLists.find((list: any) =>
+            list.name.toLowerCase() === "testing" ||
+            list.name.toLowerCase() === "review"
         );
-        const doneList = listsWithCards.find((list: any) =>
+        const doneList = activeLists.find((list: any) =>
             list.name.toLowerCase() === "done"
         );
 

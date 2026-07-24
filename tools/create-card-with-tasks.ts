@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createCard } from "../operations/cards.js";
-import { createTask } from "../operations/tasks.js";
+import { createTaskList, createTask } from "../operations/tasks.js";
 import { createComment } from "../operations/comments.js";
 
 /**
@@ -11,13 +11,14 @@ import { createComment } from "../operations/comments.js";
  * @property {string[]} [tasks] - Array of task descriptions to create
  * @property {string} [comment] - Optional comment to add to the card
  * @property {number} [position] - Optional position for the card in the list
+ * @property {"project" | "story"} [type] - Card type (v2 required, default: project)
  */
 export const createCardWithTasksSchema = z.object({
     listId: z.string().describe("The ID of the list to create the card in"),
     name: z.string().describe("The name of the card"),
     description: z.string().optional().describe("The description of the card"),
     tasks: z.array(z.string()).optional().describe(
-        "Array of task descriptions to create",
+        "Array of task descriptions to create inside an auto-generated task list",
     ),
     comment: z.string().optional().describe(
         "Optional comment to add to the card",
@@ -25,6 +26,10 @@ export const createCardWithTasksSchema = z.object({
     position: z.number().optional().describe(
         "Optional position for the card in the list",
     ),
+    type: z
+        .enum(["project", "story"])
+        .optional()
+        .describe("Card type (default: project)"),
 });
 
 /**
@@ -35,10 +40,10 @@ export type CreateCardWithTasksParams = z.infer<
 >;
 
 /**
- * Creates a new card with tasks, description, and optional comment in a single operation
+ * Creates a new card with tasks, description, and optional comment in a single operation.
  *
- * This function streamlines the process of creating a card with associated tasks and comments
- * by handling all the necessary API calls in a single function.
+ * Planka v2 requires that tasks live inside a task list. If the caller provides task
+ * descriptions, we first create a "Tasks" task list, then add the tasks inside it.
  *
  * @param {CreateCardWithTasksParams} params - Parameters for creating a card with tasks
  * @param {string} params.listId - The ID of the list to create the card in
@@ -47,32 +52,43 @@ export type CreateCardWithTasksParams = z.infer<
  * @param {string[]} [params.tasks] - Array of task descriptions to create
  * @param {string} [params.comment] - Optional comment to add to the card
  * @param {number} [params.position] - Optional position for the card in the list
- * @returns {Promise<object>} The created card, tasks, and comment
+ * @param {"project" | "story"} [params.type] - Card type (default: project)
+ * @returns {Promise<object>} The created card, task list (if any), tasks, and comment
  * @throws {Error} If there's an error creating the card, tasks, or comment
  */
 export async function createCardWithTasks(params: CreateCardWithTasksParams) {
-    const { listId, name, description, tasks, comment, position = 65535 } =
-        params;
+    const {
+        listId,
+        name,
+        description,
+        tasks,
+        comment,
+        position = 65535,
+        type = "project",
+    } = params;
 
     try {
-        // Create the card
         const card = await createCard({
             listId,
             name,
+            type,
             description: description || "",
             position,
         });
 
-        // Create tasks if provided
-        const createdTasks = [];
+        let taskList = null;
+        const createdTasks: unknown[] = [];
         if (tasks && tasks.length > 0) {
+            taskList = await createTaskList({
+                cardId: card.id,
+                position: 65535,
+                name: "Tasks",
+            });
             for (let i = 0; i < tasks.length; i++) {
                 const taskName = tasks[i];
-                // Calculate position for each task (65535, 131070, 196605, etc.)
                 const taskPosition = 65535 * (i + 1);
-
                 const task = await createTask({
-                    cardId: card.id,
+                    taskListId: taskList.id,
                     name: taskName,
                     position: taskPosition,
                 });
@@ -80,7 +96,6 @@ export async function createCardWithTasks(params: CreateCardWithTasksParams) {
             }
         }
 
-        // Add a comment if provided
         let createdComment = null;
         if (comment) {
             createdComment = await createComment({
@@ -91,6 +106,7 @@ export async function createCardWithTasks(params: CreateCardWithTasksParams) {
 
         return {
             card,
+            taskList,
             tasks: createdTasks,
             comment: createdComment,
         };

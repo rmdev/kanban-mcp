@@ -4,6 +4,7 @@ import { VERSION } from "./version.js";
 
 // Global variables to store tokens
 let agentToken: string | null = null;
+let usingApiKey = false;
 
 type RequestOptions = {
   method?: string;
@@ -42,7 +43,7 @@ async function authenticateAgent(): Promise<string> {
 
   if (!email || !password) {
     throw new Error(
-      "PLANKA_AGENT_EMAIL and PLANKA_AGENT_PASSWORD environment variables are required",
+      "PLANKA_AGENT_API_KEY is not set, and either PLANKA_AGENT_EMAIL or PLANKA_AGENT_PASSWORD is missing. Provide PLANKA_AGENT_API_KEY (a Planka API key, sent via X-Api-Key) or both PLANKA_AGENT_EMAIL and PLANKA_AGENT_PASSWORD.",
     );
   }
 
@@ -89,10 +90,24 @@ async function authenticateAgent(): Promise<string> {
 }
 
 async function getAuthToken(): Promise<string> {
+  if (usingApiKey) {
+    return process.env.PLANKA_AGENT_API_KEY ?? "";
+  }
   if (agentToken) {
     return agentToken;
   }
   return authenticateAgent();
+}
+
+function getAuthMode(): "apiKey" | "bearer" {
+  if (usingApiKey) {
+    return "apiKey";
+  }
+  if (process.env.PLANKA_AGENT_API_KEY) {
+    usingApiKey = true;
+    return "apiKey";
+  }
+  return "bearer";
 }
 
 export async function plankaRequest(
@@ -123,11 +138,20 @@ export async function plankaRequest(
     delete headers["Content-Type"];
   }
 
-  // Add authentication token if not skipped
+  // Add authentication header if not skipped
   if (!options.skipAuth) {
     try {
-      const token = await getAuthToken();
-      headers["Authorization"] = `Bearer ${token}`;
+      const authMode = getAuthMode();
+      if (authMode === "apiKey") {
+        const apiKey = process.env.PLANKA_AGENT_API_KEY;
+        if (!apiKey) {
+          throw new Error("PLANKA_AGENT_API_KEY is set to an empty value");
+        }
+        headers["X-Api-Key"] = apiKey;
+      } else {
+        const token = await getAuthToken();
+        headers["Authorization"] = `Bearer ${token}`;
+      }
     } catch (error: unknown) {
       const errorMessage = error instanceof Error
         ? error.message
